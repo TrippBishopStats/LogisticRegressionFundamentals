@@ -490,55 +490,6 @@ resulting in spurious conclusions about the relationship under investigation.
 Even if a confounder has a parameter coefficient that is not reliably different
 to zero, it should be included in the effects model.
 
-```{r}
-#| fig-height: 8
-#| fig-width: 10
-library(patchwork)
-theme_set(theme_bw())
-N <- 500
-set.seed(23)
-df <- tibble(
-  C = sample(c(FALSE, TRUE), N, replace=TRUE),
-  X = 3*C + rnorm(N),
-  Y = -X + 6*C + rnorm(N)
-) |> group_by(C) |> 
-  mutate(
-    X.mean = mean(X),
-    Y.mean = mean(Y)
-  ) |> ungroup() |> 
-  mutate(
-    X.r = X - X.mean,
-    Y.r = Y - Y.mean
-  )
-
-cor(df$X, df$Y)
-cor(df$X.r, df$Y.r)
-
-XC_means <- df |> summarise(.by = C, mu = mean(X)) |> pull(mu)
-YC_means <- df |> summarise(.by = C, mu = mean(Y)) |> pull(mu)
-plot_colours <- c("gold3", "steelblue")
-
-p1 <- ggplot(df, aes(X,Y, colour=C)) + geom_point() +
-  geom_vline(xintercept=XC_means[1], colour=plot_colours[1], linewidth=1, linetype="dashed") + 
-  geom_vline(xintercept=XC_means[2], colour=plot_colours[2], linewidth=1, linetype="dashed") +
-  scale_colour_manual(values=plot_colours)
-
-p2 <- ggplot(df, aes(X.r,Y, colour=C)) + geom_point() +
-  scale_colour_manual(values=plot_colours) +
-  geom_hline(yintercept=YC_means[1], colour=plot_colours[1], linewidth=1, linetype="dashed") + 
-  geom_hline(yintercept=YC_means[2], colour=plot_colours[2], linewidth=1, linetype="dashed") +
-  labs(x="X")
-
-p3 <- ggplot(df, aes(X.r,Y.r, colour=C)) + geom_point() +
-  scale_colour_manual(values=plot_colours) +
-  labs(x="X", y="Y")
-
-p1/p2/p3 + plot_layout(guides = "collect")
-```
-
-
-
-
 
 ## References
 

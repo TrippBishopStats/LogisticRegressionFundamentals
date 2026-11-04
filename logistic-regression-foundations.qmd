@@ -123,7 +123,10 @@ There are a couple of clues that trying model probabilities with a linear model
 will not work well. First, on the low end of the age range, the model predicts
 negative probabilities for the presence of CHD. Additionally, it predicts
 probabilities greater than 1 for ages above about 71 years. These results
-clearly don't make any sense.
+clearly don't make any sense. Additionally, the general linear model assumes 
+that the outcome is normally distributed, $Y_i\sim N(\mu_i, \sigma^2)$, but with
+presence/absence data the outcomes are either 0 or 1. In this situation, $Y_i$
+cannot be normally distributed.
 
 What we would really like is for probabilities to be bound between 0 and 1 and
 for the line/curve of best fit to asymptotically approach these boundary values.

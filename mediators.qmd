@@ -209,7 +209,7 @@ cylinders.
 
 ![Initial effects model](images/Initial_Effects_Model.svg){width=50%}
 
-To state, we fit the full model:
+To start, we fit the full model:
 
 $$
 \text{mpg}_i = \beta_0 + \beta_1I_{cyl6} + \beta_2I_{cyl8} + \beta_3x_{disp,i} + \beta_4x_{wt,i} + \beta_5I_{gear4} + \beta_6I_{gear5} + \beta_7I_{auto} + E_i.
