@@ -13,12 +13,13 @@ In the general linear model framework (either simple or multiple linear
 regression), the goal is to model the mean response or outcome given a set of
 predictors. This is often written as 
 $$
-\hat{y} = \beta_0 + \beta_1x_1 + \cdots + \beta_px_p,
+y_i = \beta_0 + \beta_1x_{i1} + \cdots + \beta_px_{ip} + \epsilon_i,
 $$
-where $\hat{y}$ is the estimated mean response. The goal of the linear model is
-to produce estimates for the parameters $\beta_i$ that produce the line of best
-fit to the data. The equation of the line of best fit represents the predicted
-mean response, $\hat{y}$ given the predictors.
+where $y$ is the population mean response for the $i^{th}$ level of the
+predictors. The goal of the linear model is to produce estimates for the
+parameters $\beta_i$ that produce the line of best fit to the data. The equation
+of the line of best fit represents the predicted mean response, $\hat{y}$ given
+the predictors.
 
 But what if the outcome variable is not continuous, but is rather a categorical
 variable? Perhaps the outcome is whether a patient has some disease or

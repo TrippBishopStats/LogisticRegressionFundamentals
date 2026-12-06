@@ -11,9 +11,18 @@ website:
         text: Home
       - href: logistic-regression-foundations.qmd
         text: Foundations
-      - href: multiple-logistic-regression.qmd
-        text: Effects Model
-
+      - text: Effects Modeling
+        menu:
+          - href: effects-model-intro.qmd
+            text: Introduction
+          - href: the-causal-model.qmd
+            text: The Causal Model
+          - href: effects-model-univariate-analysis.qmd
+            text: Univariate Analyses
+          - href: effects-model-bivariate-analysis.qmd
+            text: Bivariate Analyses
+          - href: multiple-logistic-regression.qmd
+            text: Fitting Effects Models
 format:
   html:
     theme:

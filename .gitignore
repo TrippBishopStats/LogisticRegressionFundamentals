@@ -54,3 +54,5 @@ rsconnect/
 **/*.quarto_ipynb
 
 /explorations
+
+*_files/
