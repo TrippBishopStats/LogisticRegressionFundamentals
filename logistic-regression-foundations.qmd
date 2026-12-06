@@ -382,4 +382,4 @@ b <- coef(lr.fit) |> unname()
 high risk population has about a 73% chance of having coronary heart disease.
 
 Up next: We will look at a more complex model using the 
-[Framingham Heart Study](multiple-logistic-regression.html) dataset.
+[Framingham Heart Study](effects-model-intro.html) dataset.
