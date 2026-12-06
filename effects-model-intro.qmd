@@ -1,0 +1,62 @@
+---
+title: "Effects Model Introduction"
+format: html
+---
+
+## Framingham Study Overview
+The Framingham Heart Study was begun in Framingham, Massechusettes in 1948 with
+the aim of following a cohort of 5,209 adult individuals for 20 years. The goal
+of the study was to determine the risk factors (a term coined by the study)
+involved in cardiovascular disease, which was very poorly understood at the
+time. The study considered factors such as diet and exercise and their impact on
+cardiovascular health. Originally planned for completion in 1968, the study has
+continued to this day and is now in its 3rd cohort of participants. Much of what
+is known about the epidemiology of cardiovascular disease comes from this
+longitudinal study. Factors that are now known to play a role in the 
+[risk of coronary heart disease](https://en.wikipedia.org/wiki/Cardiovascular_disease#Risk_factors) 
+(CHD) such as sex, blood pressure, blood serum cholesterol and smoking status were
+identified during the course of this study. In follow on cohorts, the effect of
+race on risk has also been studied. If you are interested in learning more about
+the [Framingham Heart Study](https://en.wikipedia.org/wiki/Framingham_Heart_Study) 
+and its history, the Wikipedia page linked here is a good place to start. There 
+are numerous other resources available online if you are curious about this 
+study.
+
+## The Dataset
+The data used in this guide comes 
+[Framingham Heart Study - CHD Risk Prediction](https://github.com/KomlaAkpalu/Framingham-CoronaryHeartDisease-Modeling/tree/main) 
+and was cleaned and prepared by them. The data contained in this dataset are
+cross-sectional, meaning that there is only one measurement per subject. Missing
+data were imputed using very simple techniques: for continuous data, median
+values where used to replaced missing values and for categorical data the mode
+was used. These techniques, while easy to implement and understand, are far from
+ideal and in a more rigourous analysis more sophicisticated techniques would be
+required, but for our purposes here, the approaches taken are good enough. The
+imputations result in a dataset with $n=3828$ complete cases. For more 
+information on the data cleaning process used to create the dataset, see the 
+[cleaning script](https://github.com/KomlaAkpalu/Framingham-CoronaryHeartDisease-Modeling/blob/main/Framingham.R)
+created by Komal Akualu.
+
+The dataset contains the following variables:
+
+**Categorical variables**:
+
+- `sex` - The biological sex of the subject. A factor with two levels: `Fem` and `Mal`.
+- `smoker` - Is subject a current smoker? A factor with two levels: `No` and `Yes`.
+- `haschd` - Does the subject have coronary heart disease? A factor with two levels: `No` and `Yes`.
+
+**Continuous variables**:
+
+- `age` - The age, in years, of the subject.
+- `totChol` - The total cholesterol ($mg/dL$) of the subject.
+- `diaBP` - Diastolic blood pressure ($mmHg$) of the subject.
+- `BMI` - The body mass index ($kg/m^2$) of the subject.
+- `glucose` - The casual serum glucose (mg/dL) of the subject.
+
+The dependent variable of interest is the 10-year CHD risk (`haschd`), which is
+dichotomous. The independent variable of interest is the smoking status of study
+subjects (`smoker`). The goal of this modeling effort will be to estimate the
+effect of smoking on the risk of CHD with a causal model that includes some or
+all of the remaining variables in the dataset.
+
+Next: [the causal model](the-causal-model.html)

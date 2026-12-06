@@ -1,0 +1,514 @@
+---
+title: "Effects Model Bivariate Analysis"
+format: 
+  html:
+    fig-height: 2.5
+    code-fold: true
+    code-summary: "Show the code"
+execute:
+  warning: false
+  messages: true
+---
+
+```{r initial setup}
+#| echo: false
+library(tidyverse); library(patchwork); library(latex2exp); 
+library(psych); library(gt)
+theme_set(theme_bw())
+chd <- read_csv("framingham.csv") |> 
+  select(male, age, currentSmoker, totChol, diaBP, BMI, glucose, TenYearCHD)
+
+chd <- chd[complete.cases(chd),]
+
+chd <- chd |> 
+  mutate(
+    sex = if_else(male == 1, "Male", "Female") |> factor(levels=c("Female", "Male")),
+    smoker = if_else(currentSmoker == 1, "Yes", "No") |> as_factor(),
+    haschd = if_else(TenYearCHD == 1, "Yes", "No") |> as_factor()
+  ) |> 
+  select(-c(male, currentSmoker, TenYearCHD))
+```
+
+Bivariate comparisons should be conducted to assess the correlations between
+continuous variables, group distributions for continuous/categorical pairs of
+variables and the independence of categorical variable pairs. All pairwise
+combinations will be examined.
+
+## Continuous Variable Correlation Plots
+First, scatter plots and correlations between variable pairs can be computed
+using the `ggpairs()` function from the `GGally` package. We know from the
+univariate analysis that three of the variables (`diaBP`, `totChol` and
+`glucose`) have many outliers and the distributions are reasonably skewed so the
+assumptions of normality of the data and no/few outliers of Pearson's
+correlation are violated. Kendall's $\tau$ is used to compute correlations as it
+does not make these assumptions. The relationships between variables in the
+plots appear to be monotone and we know that all of these variables are ratio so
+the assumptions of the method are satisfied.
+
+```{r pairs plot}
+#| fig-height: 6
+#| fig-width: 10
+#| fig-cap: "A comparison of age, total cholesterol, diastolic blood pressure, body mass index and blood glucose in the sample study ($n=3828$)."
+#| fig-align: "center"
+library(GGally)
+chd |> select(age, totChol, diaBP, BMI, glucose) |> 
+  ggpairs(progress=FALSE, upper = 
+            list(continuous = wrap("cor", method = "kendall")))
+```
+The plots and correlations indicate that the variables are at most weakly 
+correlated ($0.1 \leq \tau < 0.4$) with many variable pairs being uncorrelated 
+($\tau < 0.1$). These variables appear to be independent of one another and some
+of them may be useful independent predictors of coronary heart disease risk.
+
+## Categorical/Continuous Variable Plots 
+Each categorical variable is plotted with each continuous variable. The 
+distribution of each continuous variable is compared across the levels of the
+categorical variable with box plots. Group mean comparisons will be made using
+t-tests and effect sizes estimated with Cohen's d (using rstatix package 
+`cohens_d()` function). The effect size magnitude is assessed using the standard
+thresholds provided by Cohen: $|d| < 0.2$ "negligible", $|d| < 0.5$ "small", 
+$|d| < 0.8$ "medium", otherwise "large". Due to the presence of outliers,
+sensitivity analyses will be performed using Winsorised data and nonparametric
+mean comparison with the Mann-Whitney test.
+
+### Biological Sex
+There do not appear to be any substantive differences between the continuous
+variables and biological sex except age and possibly body mass index. To confirm
+what the plots show us, we perform t-tests and measure effect size with Cohen's
+d. Because the sample size is so large here ($n=3828$) the test will have enough
+power to detect even trivial differences in the two group means. This is why a
+measure of effect size is helpful. Given that there are many outliers in most of
+these variables (with the exception of age which is bounded between 20 and 70
+years), we need to conduct a sensitivity analysis to see if the presence of
+outliers is biasing the estimated difference between the group means. We will
+use 2 methods to test sensitivity here: Excluding outliers and rank-based effect
+size estimation. If the results of the standard t-test agree with these other
+methods, then we can reliably use the parametric test and effect size. If not,
+then the nonparametric rank-based test and effect size will be used instead.
+
+```{r categorical v continuous bivariate plots sex}
+#| fig-height: 6
+#| fig-width: 10
+#| fig-cap: "A comparison of age, total cholesterol, diastolic blood pressure, body mass index and blood glucose between males and females in the sample study ($n=3828$)."
+#| fig-align: "center"
+plot_box <- function(data, field1, field2, xlab="", ylab="") {
+  ggplot(data=data, aes(x={{field1}}, y={{field2}})) + 
+    geom_boxplot() + 
+    coord_flip() + 
+    labs(x=xlab, y=ylab)
+}
+
+plot_box(chd, sex, age, "Sex", "Age (yr)") + plot_box(chd, sex, totChol, "Sex", "Total cholesterol (ml/dL)") +
+plot_box(chd, sex, diaBP, "Sex", "Diastolic BP (mm Hg)") + plot_box(chd, sex, BMI, "Sex", TeX("Body mass index ($kg/m^2$)")) +
+plot_box(chd, sex, glucose, "Sex", "Blood Glucose (mg/dL)") + plot_layout(axes="collect")
+```
+
+#### Age v Sex
+Age does not have any outliers and the variances look roughly equal based on the
+plot. Levene's test can be used to assess homogeneity of the variances of men and
+women.
+
+```{r}
+library(rstatix)
+levene_test(chd, age ~ sex) |> round(4) |> select(statistic, p) |> 
+  gt()
+```
+With $p=0.5598$, the null hypothesis of equal variances cannot be rejected. 
+
+The data are right skewed, so the assumption of normality of the outcome is
+violated. However, the two-sample test is reasonably robust to departures from
+normality. Comparison with the results of a nonparametric method will allow us
+to assess if the data are "normal enough".
+
+```{r age v sex sensitivity test}
+t_result <- t.test(age ~ sex, data = chd)
+wilcox_result <- wilcox.test(age ~ sex, data = chd, exact = FALSE)
+W <- wilcox_result$statistic
+```
+
+| Test | Statistic | p value |
+|----------|----------|-----------|
+| T-test | `r t_result$statistic` | `r t_result$p.value` |
+| Mann-Whitney | $`r W`$ | `r wilcox_result$p.value` |
+
+The conclusion of both tests is the same: There is not enough evidence to reject
+the notion that the mean age of men and women in the study population is the 
+same.
+
+#### Total Cholesterol v Biological Sex
+Total cholesterol does have a substantial number of outliers and the box plot
+by biological sex suggests that the variances are not equal. In order to
+determine if the outliers are biasing the estimate of the difference in means of
+the standard t test, both a t-test excluding outliers will be conducted as well
+as a non-parametric test.
+
+```{r totChol v sex}
+library(effsize)
+# helper function that applies a standard t test, a t test excluding outliers,
+# and the Mann-Whitney non-parametric test and Cohen'd and Cliff's Delta for
+# effect sizes to a continuous outcome and dichotomous predictor. The results of
+# all three scenarioes are then tabulated and returned.
+sensitivity_table <- function(outcome, exposure) {
+  test_formula <- as.formula(paste(outcome,"~",exposure))
+  basic.t <- t.test(test_formula, chd)
+  basic.d <- cohens_d(chd, test_formula, ci=TRUE, ci.method="analytic")
+  
+  # use truncated data (no outliers) to create dataset for t/cohen's d
+  value <- chd[outcome] |> unlist() |> as.numeric()
+  quants <- quantile(value, probs=c(0.25, 0.75)) # values in the IQR
+  IQR.mag <- IQR(value)
+  
+  chd_no_outliers <- chd |> 
+  mutate(
+    is_outlier = if_else(between(get(outcome), quants[1] - 1.5*IQR.mag, 
+                                 quants[2] + 1.5*IQR.mag), FALSE, TRUE)
+  ) |> filter(!is_outlier)
+  
+  # now that data have been truncated to remove outliers, perform t test and
+  # assess effect size
+  trunc.t <- t.test(test_formula, data=chd_no_outliers)
+  trunc.d <- cohens_d(chd_no_outliers, test_formula, ci=TRUE, 
+                      ci.method="analytic")
+  
+  # now assess effect size with Mann-Whitney and Cliff's Delta
+  U <- wilcox.test(test_formula, data = chd, exact=FALSE)
+  CD <- cliff.delta(test_formula, data = chd)
+  
+  # smash all of the results together into a single data frame to tabulate
+  bind_rows(
+    tibble(Method = "Standard t-test / Cohen’s d", 
+           `Effect size` = basic.d$effsize, 
+           p.value = basic.t$p.value, 
+           `95% CI` = paste("[",round(basic.d$conf.low,3), ",", 
+                            round(basic.d$conf.high,3), "]", sep=""),
+           Magnitude = basic.d$magnitude),
+    tibble(Method = "Outliers excluded", 
+           `Effect size` = trunc.d$effsize, 
+           p.value = trunc.t$p.value, 
+           `95% CI` = paste("[",round(trunc.d$conf.low,3), ",", 
+                            round(trunc.d$conf.high,3), "]", sep=""),
+           Magnitude = trunc.d$magnitude),
+    tibble(Method = "Mann-Whitney / Cliff’s delta", 
+           `Effect size` = CD$estimate, p.value = U$p.value, 
+           `95% CI` = paste("[",round(CD$conf.int["lower"],3), ",", 
+                            round(CD$conf.int["upper"],3), "]", sep=""),
+           Magnitude = as.character(CD$magnitude))
+  ) |> 
+    mutate(
+      p.value = scales::pvalue(p.value, accuracy=0.0001)
+    ) |> 
+    gt() |> 
+    fmt_number(decimals=3)
+}
+
+sensitivity_table("totChol", "sex")
+```
+
+The results of all three tests agree on direction and magnitude. While the test
+results are statistically significant, the effect size is negligible 
+($|d| < 0.2$). This suggests that we can treat total cholesterol as being 
+independent of biological sex.
+
+#### Diastolic Blood Pressure v Biological Sex
+Like most of the other continuous predictors, there are a considerable number of
+outliers, and like total cholesterol, there is a long right tail in the 
+distribution of observations.
+
+```{r diaBP v sex}
+sensitivity_table("diaBP", "sex")
+```
+
+As before, the results of all three tests agree on direction and magnitude.
+While the test results are statistically significant, the effect size is again
+"negligible". This suggests that we can treat diastolic blood pressure as being
+independent of biological sex.
+
+#### Body Mass Index v Biological Sex
+Body mass index is typically lower in males than females, so a non-negligible
+effect size is expected. Like the other continuous predictors there is a
+positive skew. Given the number of outliers and the skew, it is again worth
+performing a sensitivity analysis to determine if a nonparametric method is
+required for an unbiased estimate.
+
+```{r bmi v sex}
+sensitivity_table("BMI", "sex")
+```
+The direction of the effect is the same across the three methods used. The
+Mann-Whitney and excluded outliers methods agree on the magnitude of the effect.
+As the assumptions of the standard t-test have been violated, the nonparametric
+method is preferred in this instance. The conclusion is that there is a
+difference in mean BMI between males and females in the study population.
+Biological sex is likely a confounder for the BMI/CHD relationship. This will
+not directly impact the proposed causal model, but it is useful to note.
+
+#### Blood Glucose v Biological Sex
+The distribution of blood glucose is the most skewed of the five continuous
+variables considered in the proposed causal model. The variance may be constant
+across across males and females, but the large number of outliers will again
+require an sensitivity analysis.
+
+```{r glucose v sex}
+sensitivity_table("glucose", "sex")
+```
+
+All three methods indicate that there is no evidence of a difference in mean  
+blood glucose levels between males and females.
+
+### Smoking Status
+Smoking status and its relationships with the continuous covariates are shown in
+the figure below. The appears to be a difference in mean age among smokers and
+nonsmokers. There are potential relationships between smoking status and some of 
+the other covariates based on these boxplots. The large number of outliers will
+again require sensitivity analyses to be performed as part of these bivariate
+investigations.
+
+```{r categorical v continuous bivariate plots smoking}
+#| fig-height: 6
+#| fig-width: 10
+#| fig-cap: "A comparison of age, total cholesterol, diastolic blood pressure, body mass index and blood glucose between smokers and nonsmokers in the sample study ($n=3828$)."
+#| fig-align: "center"
+
+plot_box(chd, smoker, age, "Smoker", "Age (yr)") + plot_box(chd, smoker, totChol, "Smoker", "Total cholesterol (ml/dL)") +
+plot_box(chd, smoker, diaBP, "Smoker", "Diastolic BP (mm Hg)") + plot_box(chd, smoker, BMI, "Smoker", TeX("Body mass index ($kg/m^2$)")) +
+plot_box(chd, smoker, glucose, "Smoker", "Blood Glucose (mg/dL)") + plot_layout(axes="collect")
+```
+These boxplots indicate that there are a substantial number of outliers for
+smokers as well as nonsmokers. The univariate analyses show that the
+distributions are skewed/asymmetric so the assumptions of the t-test are
+violated.
+
+#### Age v Smoking
+The boxplot of age versus smoking status suggests that there is a difference in
+the mean ages of smokers and nonsmokers. The boxplot does not suggest that the
+variances of the two groups are not substantially different. Welch's t test can 
+be used to handle the case of unequal variances, which is the default of the 
+`t.test()` function from base R.
+
+Using Welch's two sample t-test, there is evidence of a difference of about 3.7 
+($CI_{0.95}[3.13, 4.19]$) years in the mean age of smokers vs nonsmokers, which 
+is statistically significant ($t_{3814.9}=13.54, p<0.0001$) at the 
+$\alpha = 0.05$ level of significance.
+
+```{r age v smoking t-test}
+t.test(age ~ smoker, data=chd)
+```
+
+This finding backs up our conceptual model assertion that age is a confounder of
+the relationship between smoking status and coronary heart disease.
+
+#### Total Cholesterol v Smoking
+Given the right skew in the distribution of cholesterol observations and the
+relatively large number of outliers it is reasonable to compare the standard
+t-test/Cohen's d approach with the Winsorised data and the Mann-Whitney/Cliff's $\delta$ approaches.
+
+```{r total cholesterol v smoking sensitivity}
+sensitivity_table("totChol", "smoker")
+```
+
+These results show good agreement between the three methods and indicate a
+negligible different in mean cholesterol between smokers and non-smokers. Given
+this result, it is reasonable to treat total cholesterol and smoking status as
+independent variables.
+
+#### Diastolic Blood Pressure v Smoking Status
+We know that the distribution of diastolic blood pressure is right skewed with a
+substantial number of outliers presents. The results of a t-test assuming
+unequal variances should be compared against the Windsorised data and the
+nonparametric Mann-Whitney approach.
+
+```{r diastolic BP v smoking sensitivity}
+sensitivity_table("diaBP", "smoker")
+```
+
+There is general agreement on direction, but the nonparametric approach results
+in a negligible effect size compared to a small effect size using the other
+methods. Since the different methods suggest different effect sizes, which
+should we go with? We know that the assumptions of the t-test are at least
+mildly violated due to the shape of the distribution and the presence of 67
+outliers. The Mann-Whitney method makes no distributional assumptions but does
+assume that the two groups have similarly shaped distributions (see boxplot 
+figure above). In light of this, the results of the Mann-Whitney U-test will be
+selected over the other methods.
+
+This suggests that diastolic blood pressure in not likely a mediator of smoking
+on the presence of coronary heart disease. This will be investigated further in
+the modeling process.
+
+#### Body Mass Index v Smoking Status
+BMI is a skewed distribution including 89 outliers (see 
+[univariate analysis](effects-model-univariate-analysis.html)). The sensitivity
+analysis indicates agreement between the three methods in direction and
+magnitude of effect size. The small effect size suggests there may be an effect 
+of smoking status on BMI (which is backed up by the literature) and included in
+the [causal model](the-causal-model.html).
+
+```{r BMI v smoking sensitivity}
+sensitivity_table("BMI", "smoker")
+```
+
+#### Blood Glucose v Smoking Status
+Blood glucose is the most asymmetric of the continuous distributions and has the
+highest percentage of outliers present (185 outliers for 4.83% of subjects). The
+sensitivity analysis indicates a negligible effect of smoking on blood glucose.
+
+```{r glucose v smoking sensitivity}
+sensitivity_table("glucose", "smoker")
+```
+
+#### Bivariate Analyses in Summary
+The final results of the bivariate analysis of the continuous covariates and
+smoking status are summaries in the table below.
+
+```{r bivariate analysis summary smoker v continuous covariates}
+# must get the two ordinal variables of magnitudes to have the exact same levels
+diaBP_cliff <- cliff_delta(chd, diaBP ~ smoker)
+glucose_cohens <- cohens_d(chd, glucose ~ smoker)
+levels(diaBP_cliff$magnitude) <- levels(glucose_cohens$magnitude) 
+
+# now can merge all results into one dataframe.
+bind_rows(
+  cohens_d(chd, age ~ smoker),
+  cohens_d(chd, totChol ~ smoker),
+  diaBP_cliff,
+  cohens_d(chd, BMI ~ smoker),
+  glucose_cohens
+) |> 
+  bind_cols(
+    data.frame(method = c("Cohen's d","Cohen's d","Cohen's d", "Cliff's delta", "Cohen's d"))
+  ) |> 
+select("Variable"=.y., "Effect size"=effsize, "Method" = method, Magnitude="magnitude") |> 
+  gt() |> 
+  fmt_number(decimals=2)
+```
+
+
+### Coronary Heart Disease Status
+The bivariate plots of CHD status versus the continuous covariates suggest a
+relationship between age and CHD status and potential relationships with other
+covariates.
+
+```{r categorical v continuous bivariate plots CHD}
+#| fig-height: 6
+#| fig-width: 10
+#| fig-cap: "A comparison of age, total cholesterol, diastolic blood pressure, body mass index and blood glucose between those with and without CHD in the sample study ($n=3828$)."
+#| fig-align: "center"
+
+plot_box(chd, haschd, age, "Has CHD", "Age (yr)") + plot_box(chd, haschd, totChol, "Has CHD", "Total cholesterol (ml/dL)") +
+plot_box(chd, haschd, diaBP, "Has CHD", "Diastolic BP (mm Hg)") + plot_box(chd, haschd, BMI, "Has CHD", TeX("Body mass index ($kg/m^2$)")) +
+plot_box(chd, haschd, glucose, "Has CHD", "Blood Glucose (mg/dL)") + plot_layout(axes="collect")
+```
+
+#### Age v CHD Status
+The boxplot of age versus CHD status suggests that there is a difference in
+the mean ages of those with and without CHD. The boxplot suggests that the
+variances of the two groups are substantially different. Welch's t test can 
+be used to handle the case of unequal variances, which is the default of the 
+`t.test()` function from base R.
+
+Using Welch's two sample t-test, there is evidence of a difference of about 5.6 
+($CI_{0.95}[-6.26, -4.84]$) years in the mean age of those with (54.3 years) and
+without (48.8 years), which is statistically significant 
+($t_{836.27}=-15.363, p<0.0001$) at the $\alpha = 0.05$ level of significance.
+
+```{r age v chd t-test}
+t.test(age ~ haschd, data=chd)
+```
+This constitutes a moderate effect size ($d=-0.68, CI_{0.95}[-0.77, -0.58]$).
+
+#### Total Cholesterol v CHD Status
+
+```{r CHD v total cholesterol}
+sensitivity_table("totChol", "haschd")
+```
+
+#### Diastolic Blood Pressure v CHD Status
+
+```{r CHD v diastolic BP}
+sensitivity_table("diaBP", "haschd")
+```
+
+#### Body Mass Index v CHD Status
+
+```{r CHD v BMI}
+sensitivity_table("BMI", "haschd")
+```
+
+#### Blood Glucose v CHD Status
+
+```{r CHD v glucose}
+sensitivity_table("glucose", "haschd")
+```
+
+
+#### Bivariate Analyses in Summary
+```{r  bivariate analysis summary chd v continuous covariates}
+bind_rows(
+  cohens_d(chd, age ~ haschd, ci=TRUE),
+  cohens_d(chd, totChol ~ haschd, ci=TRUE),
+  cohens_d(chd, diaBP ~ haschd, ci=TRUE),
+  cohens_d(chd, BMI ~ haschd, ci=TRUE),
+  cohens_d(chd, glucose ~ haschd, ci=TRUE)
+) |> 
+  mutate(
+    CI = paste("[", conf.low, ",", conf.high , "]", sep="")
+  ) |> 
+  select("Variable"=.y., "Effect size"=effsize, "95% CI"=CI, "Magenitude"=magnitude) |> 
+  gt() |> 
+  fmt_number(decimals=2)
+```
+
+
+## Categorical/Categorical Bivariate Analysis 
+
+
+```{r plot categorical v categorical vars}
+#| fig-height: 3.5
+#| fig-width: 10
+#| fig-cap: "A pairwise comparisons of biological sex, smoking status and CHD status. Note the different y-axis scales for each sub-plot."
+#| fig-align: "center"
+
+# A helper function to generate the category v category bar charts
+plot_cat_v_cat <- function(data, field1, field2) {
+  data |> group_by({{field1}}, {{field2}}) |> 
+    summarise(
+      .groups = "drop_last",
+      n = n()
+    ) |> 
+    mutate(prop = (n / sum(n)) |> round(2)) |> 
+  ggplot(aes(x = {{field1}}, y=prop, fill = {{field2}})) +
+    geom_col(position = "dodge", alpha=0.7, colour="white") +
+    scale_fill_manual(aesthetics = c("fill"), values=c("Yes"="firebrick", 
+                                                       "No"="steelblue")) +
+    scale_y_continuous(labels = scales::percent) +
+    theme_bw() +
+    theme(axis.title.y=element_blank())
+}
+
+p1 <- plot_cat_v_cat(chd, sex, smoker) + labs(
+    x = "Biological sex",
+    fill = "Smoker"
+  )
+
+p2 <- plot_cat_v_cat(chd, sex, haschd) + labs(
+    x = "Biological sex",
+    fill = "Has CHD"
+  )
+
+p3 <- plot_cat_v_cat(chd, smoker, haschd) + labs(
+    x = "Smoking status",
+    fill = "Has CHD"
+  )
+
+p1 + p2 + p3
+```
+
+```{r chisq independence tests}
+chisq.smk.sex <- chisq.test(x=chd$smoker, y=chd$sex)
+chisq.chd.sex <- chisq.test(x=chd$haschd, y=chd$sex)
+chisq.chd.smk <- chisq.test(x=chd$haschd, y=chd$smoker)
+```
+| Independence Test | $\chi^2_1$ | $p$ value |
+|-------------------|------------|-----------|
+|Biological sex/Smoking| `r chisq.smk.sex$statistic |> round(3)`| `r scales::pvalue(chisq.smk.sex$p.value, accuracy=0.0001)` |
+|Biological sex/CHD| `r chisq.chd.sex$statistic |> round(3)`| `r scales::pvalue(chisq.chd.sex$p.value, accuracy=0.0001)` |
+|Smoking/CHD| `r chisq.chd.smk$statistic |> round(3)`| `r scales::pvalue(chisq.chd.smk$p.value, accuracy=0.0001)` |

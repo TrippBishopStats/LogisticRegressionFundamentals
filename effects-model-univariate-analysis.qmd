@@ -1,0 +1,196 @@
+---
+title: "Effects Model Univariate Analysis"
+format: 
+  html:
+    fig-height: 2.5
+    code-fold: true
+    code-summary: "Show the code"
+execute:
+  warning: false
+  messages: true
+---
+
+Analyses will be conducted on each variable. In the case of continuous variables,
+descriptive statistics will tabulated and distribution plots created. For
+categorical variables, a simple percentage of each level will be computed. 
+Because we are only considering complete cases, we don't need to consider
+missingness or a strategy for imputing missing data.
+
+```{r initial setup}
+library(tidyverse)
+theme_set(theme_bw())
+chd <- read_csv("framingham.csv") |> 
+  select(male, age, currentSmoker, totChol, diaBP, BMI, glucose, TenYearCHD)
+
+chd <- chd[complete.cases(chd),]
+
+chd <- chd |> 
+  mutate(
+    sex = if_else(male == 1, "Male", "Female") |> factor(levels=c("Female", "Male")),
+    smoker = if_else(currentSmoker == 1, "Yes", "No") |> as_factor(),
+    haschd = if_else(TenYearCHD == 1, "Yes", "No") |> as_factor()
+  ) |> 
+  select(-c(male, currentSmoker, TenYearCHD))
+```
+
+### Continuous Variables
+The five continuous variables are summarised in the table below. Study subjects
+range in age from 32 to 70 years with a mean age of 49.6 years and standard
+deviation of 8.6 years. The distribution is relatively symmetric. The remaining
+variable distributions all exhibit positive skew with BMI and diastolic BP
+exhibiting modest right tails and total cholesterol and blood glucose exhibiting
+more extreme outliers in their right tails. The outliers in these distributions 
+are valid so sensitivity analyses will be performed to assess how influential
+the outliers are on hypothesis tests and estimates of effect size. Table 1 
+provides detailed descriptive statistics for each variable. See figure 1 for
+variable distributions.
+
+```{r univariate descriptive statistics}
+library(psych); library(gt)
+# a helper function to return descriptive stats for a given variable
+univariate_summary <- function(data) {
+  describe(data, IQR=TRUE) |> 
+    select("Mean"=mean, "SD"=sd, "Median"=median, "Min"=min, "Max"=max, IQR)
+}
+
+varnames <- c("Age", "Total Cholesterol", "Diastolic BP", "BMI", "Blood Glucose")
+
+# smash all of the summaries into a dataframe that can be used to generate a
+# table.
+var_summaries <- bind_rows(
+  univariate_summary(chd$age),
+  univariate_summary(chd$totChol),
+  univariate_summary(chd$diaBP),
+  univariate_summary(chd$BMI),
+  univariate_summary(chd$glucose)
+)
+
+rownames(var_summaries) <- varnames
+
+# render the table of descriptive statistics
+var_summaries |> 
+  gt(rownames_to_stub=TRUE) |> 
+  fmt_number(decimals=1)
+```
+
+Table 1: Descriptive statistics for continuous covariates: Age (yr), total 
+cholesterol (mg/dL), diastolic BP (mmHg), BMI ($kg/m^2$) and blood glucose (mg/dL).
+
+```{r univariate distribution plots}
+#| fig-height: 6
+#| fig-width: 10
+#| fig-cap: "Figure 1: Histogram and density plots of the five continuous variables."
+#| fig-align: "center"
+library(patchwork); library(latex2exp) # use the TeX function for latex label
+
+# helper function to to create a histogram/density plot for a given variable
+univariate_plot <- function(data, field, xlab, bins=30) {
+  ggplot(data, aes(x={{field}})) + 
+    geom_histogram(aes(y = after_stat(density)), colour="black", bins=bins, fill="white", alpha=0.7) +
+    geom_density(linewidth=1, fill="seagreen", alpha=0.2) + 
+    labs(x=xlab, y="Density")
+}
+
+# use patchwork to create a nice aggregate plot with 2 rows
+(
+  univariate_plot(chd, age, "Age (yr)", bins=10) + 
+  univariate_plot(chd, totChol, "Total Cholesterol (mg/dL)") +
+  univariate_plot(chd, diaBP, "Diastolic Blood Pressure (mm Hg)", bins=25)
+)/(
+  univariate_plot(chd, BMI, TeX("Body Mass Index ($kg/m^2$)")) +
+  (univariate_plot(chd, glucose, "Blood Glucose (mg/dL)") +
+  geom_vline(xintercept=126, linewidth=1, linetype="dashed", colour="grey30") +
+  annotate("text", label="126 mg/dL cutoff for Diabetes diagnosis", x=140, 
+           y=0.025, hjust=0.05))
+)
+```
+
+The plots in the figure above indicate that there outliers in the right tail of
+several of the continuous variables. `Age` is the exception as study 
+participants were age restricted between 18 and 70 years. The table below shows
+how many outliers occur in each variable and the percentage of observations that
+are outliers on the variable. The outlier cutoff used is the standard 
+$\text{quartile} \pm 1.5*IQR$ definition of outliers. The table shows that 
+Blood Glucose has the most outliers, with outliers making up nearly 5% of all
+observations.
+
+```{r tabulate outliers}
+count_outliers <- function(data) {
+  # define outliers as > 3rd quartile + 1.5*IQR and < 1st quartile - 1.5*IQR
+  outliers.cutpoints <- quantile(data, probs=c(0.25, 0.75)) + 
+    c(-1.5*IQR(data), 1.5*IQR(data))
+
+  return(
+    (data > outliers.cutpoints[2] | data < outliers.cutpoints[1]) |> sum()
+  )
+}
+
+outlier_counts <- rbind(
+  count_outliers(chd$age),
+  count_outliers(chd$totChol),
+  count_outliers(chd$diaBP),
+  count_outliers(chd$BMI),
+  count_outliers(chd$glucose)
+)
+
+data.frame(
+  varnames,
+  outlier_counts,
+  pct_outliers = (outlier_counts/nrow(chd))*100
+) |> 
+  gt() |> 
+  fmt_number(columns=3, decimals=2) |> 
+  cols_label(
+    varnames = "Explanatory variable",
+    outlier_counts = "Outliers",
+    pct_outliers = "% outliers"
+  )
+```
+
+### Categorical Variables
+There are three categorical variables in the dataset: `sex`, `smoker` and
+`haschd`. All three are dichotomous (have two possible outcomes) variables.
+There are no miscoded observations. The sample has a nearly even split between
+smokers and non-smokers (50.9% v 49.1%) and males and females (44.4% v 56.6%). A
+majority (84.7%) of the sample subjects did not have coronary heart disease at
+their ten year point in the study.
+
+```{r categorical plots}
+#| fig-width: 10
+#| fig-height: 3.5
+#| fig-align: "center"
+pie_data <- function(data, field) {
+  data.frame(
+    variable = levels(data[[field]]),
+    counts = table(data[[field]]) |> as.matrix()
+  ) |> mutate(pct = paste((counts/nrow(chd)*100) |> round(1), "%", sep=""))
+}
+
+plot_pie <- function(data) {
+  data |> 
+  ggplot(aes(x = "", y = counts, fill = variable)) +
+    geom_col(color = "black") +
+    geom_text(aes(label = pct),
+              position = position_stack(vjust = 0.6)) +
+    coord_polar(theta = "y") +
+    scale_fill_brewer() +
+    theme_void() +
+    theme(legend.position="bottom")
+}
+
+p1 <- (pie_data(chd, "sex") |> plot_pie()) + labs(fill=as.character("Sex")) + 
+  ggtitle("Biological Sex")
+
+p2 <- (pie_data(chd, "smoker") |> plot_pie()) + labs(fill=as.character("Smoker")) + 
+  ggtitle("Smoking Status")
+
+p3 <- (pie_data(chd, "haschd") |> plot_pie()) + labs(fill="Has CHD") + 
+  ggtitle("CHD Status")
+
+p1 + plot_spacer() + p2 + plot_spacer() + p3 + plot_layout(ncol = 5)
+```
+
+This completes the univariate analyses. 
+
+Previous: [The Causal Model](the-causal-model.html) - 
+Next: [Bivariate Analyses](effects-model-bivariate-analysis.html).

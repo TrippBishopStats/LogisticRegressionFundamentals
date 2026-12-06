@@ -1,0 +1,31 @@
+---
+title: "The Causal Model"
+format: 
+  html:
+    fig-height: 2.5
+    code-fold: true
+    code-summary: "Show the code"
+---
+
+Imagine that you are a researcher who studies smoking and its impact on health.
+You are interested in quantifying the effect of smoking on coronary heart
+disease. The Framingham Heart Study data provides you with an observational
+study (subjects were not randomly assigned to either smoke or not, the ethics of
+that would be horrific!) but you are interested in making causal inference. A
+causal model can help you construct a model that will allow you to make causal
+statements, but you need to consider potential [confounders](confounders.html)
+and [mediators](mediators.html). You are interested in the *direct effect* of
+smoking on coronary heart disease, so you need to include mediators in your
+model in order to determine the direct effect. The causal model shown below is
+one possible model and we will explore this model in this guide.
+
+This model posits that age and sex are confounders. There are three mediators of
+the effect of smoking on coronary heart disease: Body mass index, diastolic
+blood pressure and total cholesterol. Additionally, there is an independent
+predictor, blood glucose, that may be useful in increasing the precision of the
+direct effect estimate.
+
+![Effect Model - Smoking's effect on Ten Year Coronary Heart Disease Risk. Mediation paths are indicated by grey arrows.](images/Effect-Size-Model-Framingham-Heart-Study.svg){width=80%}
+
+Previous: [Introduction](effects-model-intro.html) - 
+Next: [Univariate Analyses](effects-model-univariate-analysis.html)
