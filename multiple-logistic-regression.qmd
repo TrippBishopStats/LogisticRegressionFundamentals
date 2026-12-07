@@ -27,6 +27,7 @@ chd <- chd |>
   ) |> 
   select(-c(male, currentSmoker, TenYearCHD))
 ```
+
 ## Fitting the Full, First Order Model
 Fitting an initial, full, first order model with potentially important
 variables. It includes variables that might be confounders, mediators and
@@ -49,6 +50,22 @@ prettify_model_output <- function(model) {
     )
 }
 
+compute_pct_change <- function(new_model) {
+  old_coef <- coef(lr.mod.full)[2] # full model coef
+  new_coef <- coef(new_model)[2] # new model coef
+  
+  se_old <- (diag(vcov(lr.mod.full))[2]) |> sqrt()
+  se_new <- (diag(vcov(new_model))[2]) |> sqrt()
+  
+  return(
+    unname(c(
+      "pct_chg_coef" = ((new_coef - old_coef)/old_coef*100) |> round(1),
+      "pct_chg_se" = ((se_new - se_old)/se_old*100) |> round(1)
+    ))
+  )
+}
+
+
 lr.mod.full <- glm(
   haschd ~ smoker + sex + age + totChol + diaBP + BMI + glucose, 
   data=chd, 
@@ -57,9 +74,12 @@ lr.mod.full <- glm(
 
 prettify_model_output(lr.mod.full)
 ```
+
 ## Considering Independent Predictors
-Next, `glucose` is investigated as an independent predictor. There doesn't seem
-to be any compelling association between blood sugar levels and smoking.
+Blood glucose is investigated as an independent predictor. The bivariate 
+analysis suggested only a negligible association between smoking status and
+blood glucose. This relationship is now examined in the presense of additional
+covariates.
 
 ```{r glucose model}
 lr.mod.gluc <- glm(
@@ -67,18 +87,21 @@ lr.mod.gluc <- glm(
   data=chd, 
   family=binomial
 )
+coef_chg <- compute_pct_change(lr.mod.gluc)
 prettify_model_output(lr.mod.gluc)
 ```
-Removal of glucose does not result in a major change to the estimated parameter
-coefficient for smoking, nor does the standard error of the coefficient change
-appreciably.
 
-```{r C vs D}
-anova(lr.mod.gluc, lr.mod.full, test="LRT")
-```
-The likelihood ratio test suggests that `glucose` should be retained in the
+Removal of glucose does not result in a major change to the estimated parameter
+coefficient for smoking status (`r coef_chg[1]`%), nor does the standard error 
+of the coefficient change appreciably (`r coef_chg[2]`%).
+
+The likelihood ratio test suggests that blood glucose should be retained in the
 model, but for estimating the effect of smoking on CHD, it does not seem
 necessary to retain it.
+
+```{r keep glucose or no}
+anova(lr.mod.gluc, lr.mod.full, test="LRT")
+```
 
 ## Considering Mediators
 The first covariate we'll consider is `BMI`. Thinking about the potential causal
@@ -86,21 +109,22 @@ direction, it does not make sense that a person's BMI would influence whether
 they smoke or not. However, smoking does influence `BMI` and thus `BMI` may
 mediate smoking's influence on CHD risk.
 
-```{r}
-lr.modB <- glm(
+```{r bmi model}
+lr.mod.bmi <- glm(
   haschd ~ smoker + sex + age + totChol + diaBP + glucose, 
   data=chd, 
   family=binomial
 )
-summary(lr.modB)
+coef_chg <- compute_pct_change(lr.mod.bmi)
+summary(lr.mod.bmi)
 ```
 The removal of `BMI` did not substantially change the parameter coefficient
-associated with smoking or its standard error. It is worth comparing the two
-models to see if the model that includes BMI is preferred over the one that does
-not.
+associated with smoking (`r coef_chg[1]`%) or its standard error 
+(`r coef_chg[2]`%). It is worth comparing the two models to see if the model 
+that includes BMI is preferred over the one that does not.
 
 ```{r}
-anova(lr.modB, lr.mod.full, test="LRT")
+anova(lr.mod.bmi, lr.mod.full, test="LRT")
 ```
 There is no evidence that the model that contains `BMI` is a better fit to the
 data than the reduced model ($\chi^2_1=2.0788$, $p=0.1494$). Model B will become
@@ -110,46 +134,47 @@ The next variable under consideration will be diastolic blood pressure. Again,
 this variable is a likely mediator as the direction of causality is from smoking
 to blood pressure, not the other way around.
 
-```{r model c}
-lr.modC <- glm(
+```{r model BP}
+lr.mod.bp <- glm(
   haschd ~ smoker + sex + age + totChol + BMI + glucose, 
   data=chd, 
   family=binomial
 )
-summary(lr.modC)
+coef_chg <- compute_pct_change(lr.mod.bp)
+summary(lr.mod.bp)
 ```
 
 ```{r}
-anova(lr.modC, lr.mod.full, test="LRT")
+anova(lr.mod.bp, lr.mod.full, test="LRT")
 ```
 The likelihood ratio test indicates that diastolic blood pressure should be retained in
 the model ($\chi^2_1=40.386$, $p<0.0001$). There does appear to be a noticeable
 mediating effect as the log odds of CHD decrease from 0.391 to 0.334 (about a 
 12% decrease) when diastolic blood pressure is removed from the model. 
 
-
-
 There is some evidence that smoking increases total cholesterol and thus 
 `totChol` would act as a mediator.
 
-```{r model e}
-lr.modE <- glm(
-  haschd ~ smoker + sex + age + diaBP + BMI, 
+```{r model cholesterol}
+lr.mod.chol <- glm(
+  haschd ~ smoker + sex + age + diaBP + BMI + glucose, 
   data=chd, 
   family=binomial
 )
-summary(lr.modE)
+coef_chg <- compute_pct_change(lr.mod.chol)
+summary(lr.mod.chol)
 ```
 There is very little change in the estimated parameter coefficient for smoking
 when `totChol` is removed from the model. Standard errors change only very slightly.
 
 ```{r E vs D}
-anova(lr.modE, lr.modD, test="LRT")
+anova(lr.mod.chol, lr.mod.full, test="LRT")
 ```
 The likelihood ratio test indicates that `totChol` should be retained in the
 model ($\chi^2_1=9.9658$, $p=0.0016$). Since there does not seem to be any real
 mediating or confounding effect, it will be dropped for parsimony.
 
+## Considering the Potential Confounders
 Next, the `age` variable will be considered. This variable along with `sex` is a
 common confounder in many situations. We saw earlier that there are is a
 systematic difference in the age of smokers and non-smokers, with non-smokers
@@ -157,30 +182,35 @@ tending to be younger than smokers. This leads me to suspect that there will be
 a change in the apparent effect of smoking on the odds of having CHD if age is
 removed from the model.
 
-```{r model F}
-lr.modF <- glm(
-  haschd ~ smoker + sex + totChol + diaBP + BMI, 
+```{r model age}
+lr.mod.age <- glm(
+  haschd ~ smoker + sex + totChol + diaBP + BMI + glucose, 
   data=chd, 
   family=binomial
 )
-summary(lr.modF)
+coef_chg <- compute_pct_change(lr.mod.chol)
+summary(lr.mod.age)
 ```
 There is a major change in the estimated parameter coefficient for smoking when
 age is removed from the model. The effect of smoking on the odds of having CHD
 essentially disappears. 
 
-```{r model G}
-lr.modG <- glm(
-  haschd ~ smoker + age + diaBP + BMI, 
+```{r model sex}
+lr.mod.sex <- glm(
+  haschd ~ smoker + age + diaBP + BMI + glucose, 
   data=chd, 
   family=binomial
 )
-summary(lr.modG)
+coef_chg <- compute_pct_change(lr.mod.sex)
+summary(lr.mod.sex)
 ```
 
 The removal of sex from the model has a substantial impact on the coefficient
 associated with smoking status. The coefficient changes from 
 $\hat{\beta}_1 = 0.400$ to $\hat{\beta}_1 = 0.523$, a change of $+31\%$. The
 standard error is reduced from 0.100 to 0.981 (-2.8%).
+
+## Conclusions
+
 
 Previous: [Bivariate Analyses](effects-model-bivariate-analysis.html)
