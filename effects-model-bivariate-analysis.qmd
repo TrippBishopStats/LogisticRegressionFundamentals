@@ -68,8 +68,54 @@ t-tests and effect sizes estimated with Cohen's d (using rstatix package
 `cohens_d()` function). The effect size magnitude is assessed using the standard
 thresholds provided by Cohen: $|d| < 0.2$ "negligible", $|d| < 0.5$ "small", 
 $|d| < 0.8$ "medium", otherwise "large". Due to the presence of outliers,
-sensitivity analyses will be performed using Winsorised data and nonparametric
-mean comparison with the Mann-Whitney test.
+sensitivity analyses will be performed using Winsorised (90%)[^winsor] data and
+nonparametric mean comparison with the Mann-Whitney U test.
+
+The Mann-Whitney U test[^MannU] can be used to compare the medians of two groups
+under the following set of assumptions:
+
+1) There is one dependent and one independent variable under consideration with
+the dependent variable being continuous and the independent variable being 
+dichotomous (a two-level categorical variable).
+2) The observations are independent.
+3) The distributions of the two groups have the same shape.
+
+If these assumptions are met, then the Mann-Whitney U test can be used to 
+compare the medians of the two groups. The first two assumptions are met. The
+third must be checked on a case by case basis. The similarity of shape will be
+assessed both visually and using the ratio of variances heuristic. If 
+$s^2_{max}/s^2_{min} \leq 1.5$ [^HEUR], then the assumption of equal variances will be
+considered satisfied.
+
+In all cases, the distributions of the two groups under consideration were
+deemed similar by visual inspection. The ratio of variances will be assessed for
+each outcome/group pair to determine if the Mann-Whitney U test is a reasonable
+way to assess the sensitivity of the standard t-test to the large number of
+outliers found in the total cholesterol, diastolic blood pressure, body mass
+index and blood glucose observations.
+
+```{r mann-whitney U distr check}
+compare_distributions <- function(data, outcome, groups) {
+  ggplot(data=data, aes(x={{outcome}})) +
+  geom_histogram(aes(y = after_stat(density)), colour="black", 
+                 bins=20, fill="white", alpha=0.7) +
+  geom_density(linewidth=1, fill="orchid4", alpha=0.2) +
+  facet_wrap(vars({{groups}})) +
+  labs(y="Density")
+}
+
+# assess the assumption of equal variance using the ratio < 3 heuristic
+# see https://library.virginia.edu/data/articles/a-rule-thumb-unequal-variances
+var_ratio <- function(data, outcome, groups) {
+  variances <- data |> 
+    group_by({{groups}}) |> 
+    summarise(
+      variance = var({{outcome}})
+    ) |> pull(variance)
+  
+  (max(variances)/min(variances)) |> round(digits=2)
+}
+```
 
 ### Biological Sex
 There do not appear to be any substantive differences between the continuous
@@ -105,8 +151,8 @@ plot_box(chd, sex, glucose, "Sex", "Blood Glucose (mg/dL)") + plot_layout(axes="
 
 #### Age v Sex
 Age does not have any outliers and the variances look roughly equal based on the
-plot. Levene's test can be used to assess homogeneity of the variances of men and
-women.
+plot. Levene's test can be used to assess homogeneity of the variances of men
+and women.
 
 ```{r}
 library(rstatix)
@@ -132,8 +178,8 @@ W <- wilcox_result$statistic
 | Mann-Whitney | $`r W`$ | `r wilcox_result$p.value` |
 
 The conclusion of both tests is the same: There is not enough evidence to reject
-the notion that the mean age of men and women in the study population is the 
-same.
+the notion that the mean/median age of men and women in the study population is 
+the same.
 
 #### Total Cholesterol v Biological Sex
 Total cholesterol does have a substantial number of outliers and the box plot
@@ -142,86 +188,113 @@ determine if the outliers are biasing the estimate of the difference in means of
 the standard t test, both a t-test excluding outliers will be conducted as well
 as a non-parametric test.
 
-```{r totChol v sex}
-library(effsize)
+```{r distr check totChol v sex}
+#| fig-align: "center"
+#| fig-cap: "Comparison of total cholesterol distributions by biological sex."
+chd |> compare_distributions(totChol, sex) + labs(x="Total Cholesterol (mg/dL)")
+```
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, totChol, sex)` indicates that the 
+assumption of equal variance is satisfied and so the Mann-Whitney U test can be
+reasonably applied.
+
+```{r function defs}
+library(effsize); library(DescTools)
 # helper function that applies a standard t test, a t test excluding outliers,
 # and the Mann-Whitney non-parametric test and Cohen'd and Cliff's Delta for
 # effect sizes to a continuous outcome and dichotomous predictor. The results of
 # all three scenarioes are then tabulated and returned.
-sensitivity_table <- function(outcome, exposure) {
+sensitivity_table <- function(outcome, exposure, inc_nonparametric = TRUE) {
   test_formula <- as.formula(paste(outcome,"~",exposure))
   basic.t <- t.test(test_formula, chd)
   basic.d <- cohens_d(chd, test_formula, ci=TRUE, ci.method="analytic")
   
-  # use truncated data (no outliers) to create dataset for t/cohen's d
-  value <- chd[outcome] |> unlist() |> as.numeric()
-  quants <- quantile(value, probs=c(0.25, 0.75)) # values in the IQR
-  IQR.mag <- IQR(value)
-  
-  chd_no_outliers <- chd |> 
-  mutate(
-    is_outlier = if_else(between(get(outcome), quants[1] - 1.5*IQR.mag, 
-                                 quants[2] + 1.5*IQR.mag), FALSE, TRUE)
-  ) |> filter(!is_outlier)
+  # use Winsorised (05%) data (no outliers) to create dataset for t/cohen's d
+  chd_winsorised <- chd |> 
+    mutate(
+      {{outcome}} := Winsorize(
+        get(outcome), 
+        val=quantile(get(outcome), probs = c(0.05, 0.95), na.rm = FALSE)
+      )
+    )
   
   # now that data have been truncated to remove outliers, perform t test and
   # assess effect size
-  trunc.t <- t.test(test_formula, data=chd_no_outliers)
-  trunc.d <- cohens_d(chd_no_outliers, test_formula, ci=TRUE, 
+  trunc.t <- t.test(test_formula, data=chd_winsorised)
+  trunc.d <- cohens_d(chd_winsorised, test_formula, ci=TRUE, 
                       ci.method="analytic")
   
-  # now assess effect size with Mann-Whitney and Cliff's Delta
-  U <- wilcox.test(test_formula, data = chd, exact=FALSE)
-  CD <- cliff.delta(test_formula, data = chd)
-  
   # smash all of the results together into a single data frame to tabulate
-  bind_rows(
+  results <- bind_rows(
     tibble(Method = "Standard t-test / Cohen’s d", 
            `Effect size` = basic.d$effsize, 
            p.value = basic.t$p.value, 
            `95% CI` = paste("[",round(basic.d$conf.low,3), ",", 
                             round(basic.d$conf.high,3), "]", sep=""),
-           Magnitude = basic.d$magnitude),
-    tibble(Method = "Outliers excluded", 
+           Magnitude = str_to_title(basic.d$magnitude)),
+    tibble(Method = "Winsorisation (90%)", 
            `Effect size` = trunc.d$effsize, 
            p.value = trunc.t$p.value, 
            `95% CI` = paste("[",round(trunc.d$conf.low,3), ",", 
                             round(trunc.d$conf.high,3), "]", sep=""),
-           Magnitude = trunc.d$magnitude),
-    tibble(Method = "Mann-Whitney / Cliff’s delta", 
-           `Effect size` = CD$estimate, p.value = U$p.value, 
-           `95% CI` = paste("[",round(CD$conf.int["lower"],3), ",", 
-                            round(CD$conf.int["upper"],3), "]", sep=""),
-           Magnitude = as.character(CD$magnitude))
-  ) |> 
+           Magnitude = str_to_title(trunc.d$magnitude))
+  )
+  
+  if(inc_nonparametric) {
+    # now assess effect size with Mann-Whitney and Cliff's Delta
+    U <- wilcox.test(test_formula, data = chd, exact=FALSE)
+    CD <- cliff.delta(test_formula, data = chd)
+    
+    results <- bind_rows(
+      results,
+      tibble(Method = "Mann-Whitney / Cliff’s delta", 
+        `Effect size` = CD$estimate, p.value = U$p.value, 
+        `95% CI` = paste("[",round(CD$conf.int["lower"],3), ",", 
+                        round(CD$conf.int["upper"],3), "]", sep=""),
+        Magnitude = str_to_title(as.character(CD$magnitude)))
+    )
+  }
+
+  results |> 
     mutate(
       p.value = scales::pvalue(p.value, accuracy=0.0001)
     ) |> 
     gt() |> 
     fmt_number(decimals=3)
 }
+```
+The table below shows results of all three tests agree on direction and
+magnitude. While the test results are statistically significant, the effect size
+is negligible ($|d| < 0.2$). This suggests that we can treat total cholesterol
+as being independent of biological sex.
 
+```{r sensitivity table totChol v sex}
 sensitivity_table("totChol", "sex")
 ```
-
-The results of all three tests agree on direction and magnitude. While the test
-results are statistically significant, the effect size is negligible 
-($|d| < 0.2$). This suggests that we can treat total cholesterol as being 
-independent of biological sex.
 
 #### Diastolic Blood Pressure v Biological Sex
 Like most of the other continuous predictors, there are a considerable number of
 outliers, and like total cholesterol, there is a long right tail in the 
 distribution of observations.
 
-```{r diaBP v sex}
-sensitivity_table("diaBP", "sex")
+```{r distr check diaBP v sex}
+#| fig-align: "center"
+#| fig-cap: "Comparison of diastolic blood pressure distributions by biological sex."
+chd |> compare_distributions(diaBP, sex) + labs(x="Diastolic Blood Pressure (mm Hg)")
 ```
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, diaBP, sex)` indicates that the 
+assumption of equal variance is satisfied and so the Mann-Whitney U test can be
+reasonably applied.
 
 As before, the results of all three tests agree on direction and magnitude.
 While the test results are statistically significant, the effect size is again
 "negligible". This suggests that we can treat diastolic blood pressure as being
 independent of biological sex.
+
+```{r diaBP v sex}
+sensitivity_table("diaBP", "sex")
+```
 
 #### Body Mass Index v Biological Sex
 Body mass index is typically lower in males than females, so a non-negligible
@@ -230,16 +303,28 @@ positive skew. Given the number of outliers and the skew, it is again worth
 performing a sensitivity analysis to determine if a nonparametric method is
 required for an unbiased estimate.
 
-```{r bmi v sex}
-sensitivity_table("BMI", "sex")
+```{r distr check BMI v sex}
+#| fig-align: "center"
+#| fig-cap: "Comparison of body mass index distributions by biological sex."
+chd |> compare_distributions(BMI, sex) + labs(x=TeX("BMI ($kg/m^2$)"))
 ```
-The direction of the effect is the same across the three methods used. The
-Mann-Whitney and excluded outliers methods agree on the magnitude of the effect.
-As the assumptions of the standard t-test have been violated, the nonparametric
-method is preferred in this instance. The conclusion is that there is a
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, BMI, sex)` indicates, however, that the 
+assumption of equal variance is not reasonable and so the Mann-Whitney U test
+should not be used. In this case, the Welch's t-test will be compared only with
+the t-test using Winsorised data.
+
+The direction of the effect is the same for both methods but the magnitude of 
+the effect is larger for the Winsorised data. Due to the presence of a large 
+number of outliers in the BMI data (2.32%), the result using the Winsorised 
+data is preferred in this instance. The conclusion is that there is a
 difference in mean BMI between males and females in the study population.
 Biological sex is likely a confounder for the BMI/CHD relationship. This will
 not directly impact the proposed causal model, but it is useful to note.
+
+```{r bmi v sex}
+sensitivity_table("BMI", "sex", FALSE)
+```
 
 #### Blood Glucose v Biological Sex
 The distribution of blood glucose is the most skewed of the five continuous
@@ -247,12 +332,35 @@ variables considered in the proposed causal model. The variance may be constant
 across across males and females, but the large number of outliers will again
 require an sensitivity analysis.
 
+```{r distr check glucose v sex}
+#| fig-align: "center"
+#| fig-cap: "Comparison of blood glucose distributions by biological sex."
+chd |> compare_distributions(glucose, sex) + labs(x=TeX("Glucose (mg/dL)"))
+```
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, glucose, sex)` indicates that the 
+assumption of equal variance is satisfied and so the Mann-Whitney U test can be
+reasonably applied.
+
+The table of results below shows that while there is disagreement on direction, 
+all three methods indicate that there is no evidence of a difference in mean 
+blood glucose levels between males and females.
+
 ```{r glucose v sex}
 sensitivity_table("glucose", "sex")
 ```
 
-All three methods indicate that there is no evidence of a difference in mean  
-blood glucose levels between males and females.
+#### Bivariate Analyses in Summary
+The final results of the bivariate analysis of the continuous covariates and
+biological sex are summarised in the table below.
+
+| Variable | Effect Size | Method | Magnitude |
+|----------|-------------|--------|-----------|
+| age | None ($t_{3651.2}=1.78, p=0.0747$) | - | - |
+| totChol | 0.081 [0.044,0.117], $p<0.0001$ | Cliff's $\delta$ | Negligible |
+| diaBP | −0.072 [-0.108,-0.035], $p=0.0001$ | Cliff's $\delta$ | Negligible |
+| BMI | −0.227 [-0.291,-0.164], $p<<0.0001$ | Cohen's d (Winsorised) | Small |
+| glucose | 0.011 [-0.027,0.048], $p=0.5759$ | Cliff's $\delta$ | Negligible |
 
 ### Smoking Status
 Smoking status and its relationships with the continuous covariates are shown in
@@ -292,23 +400,46 @@ $\alpha = 0.05$ level of significance.
 ```{r age v smoking t-test}
 t.test(age ~ smoker, data=chd)
 ```
+The mean difference corresponds to a small effect size 
+($d=0.44, CI_{0.95}=[0.37,0.51]$) by Cohen's heuristic.
 
-This finding backs up our conceptual model assertion that age is a confounder of
-the relationship between smoking status and coronary heart disease.
+```{r cohens d age v smoker}
+cohens_d(chd, age ~ smoker, ci=TRUE, ) |>
+  select(effsize, conf.low, conf.high, magnitude) |> 
+  gt() |> 
+  cols_label(effsize="Effect size", conf.low="Lower CI", 
+             conf.high = "Upper CI",  magnitude="Magnitude")
+```
+
+This finding backs up the assertion of our conceptual model that age is a
+confounder of the relationship between smoking status and coronary heart
+disease.
 
 #### Total Cholesterol v Smoking
 Given the right skew in the distribution of cholesterol observations and the
 relatively large number of outliers it is reasonable to compare the standard
-t-test/Cohen's d approach with the Winsorised data and the Mann-Whitney/Cliff's $\delta$ approaches.
+t-test/Cohen's d approach with the Winsorised data and the Mann-Whitney/Cliff's 
+$\delta$ approaches.
+
+```{r distr totChol v smoking}
+#| fig-align: "center"
+#| fig-cap: "Comparison of total cholesterol distributions by smoking status."
+chd |> compare_distributions(totChol, smoker) + labs(x="Total Cholesterol (mg/dL)")
+```
+
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, totChol, smoker)` indicates that the 
+assumption of equal variance is satisfied and so the Mann-Whitney U test can be
+reasonably applied.
+
+As the table below shows, these results show good agreement between the three
+methods and indicate a negligible different in mean cholesterol between smokers
+and non-smokers. Given this result, it is reasonable to treat total cholesterol
+and smoking status as independent variables.
 
 ```{r total cholesterol v smoking sensitivity}
 sensitivity_table("totChol", "smoker")
 ```
-
-These results show good agreement between the three methods and indicate a
-negligible different in mean cholesterol between smokers and non-smokers. Given
-this result, it is reasonable to treat total cholesterol and smoking status as
-independent variables.
 
 #### Diastolic Blood Pressure v Smoking Status
 We know that the distribution of diastolic blood pressure is right skewed with a
@@ -316,9 +447,16 @@ substantial number of outliers presents. The results of a t-test assuming
 unequal variances should be compared against the Windsorised data and the
 nonparametric Mann-Whitney approach.
 
-```{r diastolic BP v smoking sensitivity}
-sensitivity_table("diaBP", "smoker")
+```{r distr check diaBP v smoking}
+#| fig-align: "center"
+#| fig-cap: "Comparison of diastolic blood pressure distributions by smoking status."
+chd |> compare_distributions(diaBP, smoker) + labs(x="Diastolic Blood Pressure (mm Hg)")
 ```
+
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, diaBP, smoker)` indicates that the 
+assumption of equal variance is satisfied and so the Mann-Whitney U test can be
+reasonably applied.
 
 There is general agreement on direction, but the nonparametric approach results
 in a negligible effect size compared to a small effect size using the other
@@ -329,6 +467,10 @@ outliers. The Mann-Whitney method makes no distributional assumptions but does
 assume that the two groups have similarly shaped distributions (see boxplot 
 figure above). In light of this, the results of the Mann-Whitney U-test will be
 selected over the other methods.
+
+```{r diastolic BP v smoking sensitivity}
+sensitivity_table("diaBP", "smoker")
+```
 
 This suggests that diastolic blood pressure in not likely a mediator of smoking
 on the presence of coronary heart disease. This will be investigated further in
@@ -342,6 +484,22 @@ magnitude of effect size. The small effect size suggests there may be an effect
 of smoking status on BMI (which is backed up by the literature) and included in
 the [causal model](the-causal-model.html).
 
+```{r distr check BMI v smoking}
+#| fig-align: "center"
+#| fig-cap: "Comparison of body mass index distributions by smoking status."
+chd |> compare_distributions(BMI, smoker) + labs(x=TeX("BMI ($kg/m^2$)"))
+
+```
+
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, BMI, smoker)` indicates that the 
+assumption of equal variance is satisfied and so the Mann-Whitney U test can be
+reasonably applied.
+
+As indicated in the table below, all three methods agree on direction and the
+magnitude of the effect. The magnitude is small, but this suggests that that
+BMI may be a legitimate mediator of the effect of smoking on CHD.
+
 ```{r BMI v smoking sensitivity}
 sensitivity_table("BMI", "smoker")
 ```
@@ -351,36 +509,36 @@ Blood glucose is the most asymmetric of the continuous distributions and has the
 highest percentage of outliers present (185 outliers for 4.83% of subjects). The
 sensitivity analysis indicates a negligible effect of smoking on blood glucose.
 
+```{r distr check glucose v smoking}
+#| fig-align: "center"
+#| fig-cap: "Comparison of blood glucose distributions by smoking status."
+chd |> compare_distributions(glucose, smoker) + labs(x="Blood Glucose (mg/dL)")
+```
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, glucose, smoker)` is below the 1.5 
+threshold. Therefore, the assumption of equal variance is satisfied and so the 
+Mann-Whitney U test will be used in the sensitivity analysis.
+
+All three methods indicate a negligible effect size and agree on the direction
+of the effect, as indicated in the table below. This suggests that blood glucose
+levels are independent of smoking status, lending credence to the proposed 
+causal model.
+
 ```{r glucose v smoking sensitivity}
 sensitivity_table("glucose", "smoker")
 ```
 
 #### Bivariate Analyses in Summary
 The final results of the bivariate analysis of the continuous covariates and
-smoking status are summaries in the table below.
+smoking status are summarised in the table below.
 
-```{r bivariate analysis summary smoker v continuous covariates}
-# must get the two ordinal variables of magnitudes to have the exact same levels
-diaBP_cliff <- cliff_delta(chd, diaBP ~ smoker)
-glucose_cohens <- cohens_d(chd, glucose ~ smoker)
-levels(diaBP_cliff$magnitude) <- levels(glucose_cohens$magnitude) 
-
-# now can merge all results into one dataframe.
-bind_rows(
-  cohens_d(chd, age ~ smoker),
-  cohens_d(chd, totChol ~ smoker),
-  diaBP_cliff,
-  cohens_d(chd, BMI ~ smoker),
-  glucose_cohens
-) |> 
-  bind_cols(
-    data.frame(method = c("Cohen's d","Cohen's d","Cohen's d", "Cliff's delta", "Cohen's d"))
-  ) |> 
-select("Variable"=.y., "Effect size"=effsize, "Method" = method, Magnitude="magnitude") |> 
-  gt() |> 
-  fmt_number(decimals=2)
-```
-
+| Variable | Effect Size | Method | Magnitude |
+|----------|-------------|--------|-----------|
+| age | 0.437 [0.37, 0.51], $p<0.0001$ | Cohen's d | Small |
+| totChol | 0.062 [0.026,0.099], $p=0.0008$ | Cliff's $\delta$ | Negligible |
+| diaBP | 0.140 [0.103,0.176], $p<0.0001$ | Cliff's $\delta$ | Negligible |
+| BMI | 0.195 [0.159,0.231], $p<0.0001$ | Cliff's $\delta$ | Small |
+| glucose | 0.088 [0.052,0.124], $p<0.0001$ | Cliff's $\delta$ | Negligible |
 
 ### Coronary Heart Disease Status
 The bivariate plots of CHD status versus the continuous covariates suggest a
@@ -399,10 +557,10 @@ plot_box(chd, haschd, glucose, "Has CHD", "Blood Glucose (mg/dL)") + plot_layout
 ```
 
 #### Age v CHD Status
-The boxplot of age versus CHD status suggests that there is a difference in
-the mean ages of those with and without CHD. The boxplot suggests that the
-variances of the two groups are substantially different. Welch's t test can 
-be used to handle the case of unequal variances, which is the default of the 
+As expected, the boxplot of age versus CHD status suggests that there is a
+difference in the mean ages of those with and without CHD. The boxplot suggests
+that the variances of the two groups are substantially different. Welch's t test
+can be used to handle the case of unequal variances, which is the default of the
 `t.test()` function from base R.
 
 Using Welch's two sample t-test, there is evidence of a difference of about 5.6 
@@ -416,29 +574,89 @@ t.test(age ~ haschd, data=chd)
 This constitutes a moderate effect size ($d=-0.68, CI_{0.95}[-0.77, -0.58]$).
 
 #### Total Cholesterol v CHD Status
+The boxplots for total cholesterol for those with and without CHD suggest a
+difference between groups. Given the large sample size, we know that a t-test
+will likely indicate a difference in mean total cholesterol between the two
+groups. From the univariate analyses and the bivariate plots, it is clear that
+there are a number of total cholesterol outliers. This may be problematic for a
+standard t-test and so we will conduct the now familiar sensitivity analysis to
+help guide our determination of effect size.
+
+```{r distr check total cholesterol v CHD}
+#| fig-align: "center"
+#| fig-cap: "Comparison of total cholesterol distributions by CHD status."
+chd |> compare_distributions(totChol, haschd) + labs(x="Total Cholesterol (mg/dL)")
+```
+
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, totChol, haschd)` is below the 1.5 
+threshold. Therefore, the assumption of equal variance is satisfied and so the 
+Mann-Whitney U test will be used in the sensitivity analysis.
+
+The three tests all agree on direction but the Mann-Whitney test and the
+corresponding Cliff's $\delta$ suggest a negligible effect where as the standard
+Welch's t-test and the same test on Winsorised data suggest a "small" effect
+using standard heuristics.
 
 ```{r CHD v total cholesterol}
 sensitivity_table("totChol", "haschd")
 ```
 
 #### Diastolic Blood Pressure v CHD Status
+Here, the results of the sensitivity tests agree on magnitude and direction of
+the relationship between diastolic blood pressure and CHD status. We have good
+theoretical grounds for keeping diastolic blood pressure in the model, and our
+data suggest that it is related to CHD status as well. W
+
+```{r distr check blood pressure v CHD}
+#| fig-align: "center"
+#| fig-cap: "Comparison of diastolic blood pressure distributions by CHD status."
+chd |> compare_distributions(diaBP, haschd) + labs(x="Diastolic Blood Pressure (mm Hg)")
+```
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, diaBP, haschd)` is above the 1.5 threshold. 
+Therefore, the Mann-Whitney U test will not be used in the sensitivity analysis.
 
 ```{r CHD v diastolic BP}
-sensitivity_table("diaBP", "haschd")
+sensitivity_table("diaBP", "haschd", FALSE)
 ```
 
 #### Body Mass Index v CHD Status
+
+```{r distr check BMI v CHD}
+#| fig-align: "center"
+#| fig-cap: "Comparison of body mass index distributions by CHD status."
+chd |> compare_distributions(BMI, haschd) + labs(x=TeX("BMI ($kg/m^2$)"))
+```
+The visual inspection suggests that the two distributions are similar. The
+variance ratio of `r var_ratio(chd, BMI, haschd)` is below the 1.5 
+threshold. Therefore, the assumption of equal variance is satisfied and so the 
+Mann-Whitney U test will be used in the sensitivity analysis.
 
 ```{r CHD v BMI}
 sensitivity_table("BMI", "haschd")
 ```
 
+
+
+
 #### Blood Glucose v CHD Status
 
-```{r CHD v glucose}
-sensitivity_table("glucose", "haschd")
+```{r distr check glucose v CHD}
+#| fig-align: "center"
+#| fig-cap: "Comparison of blood glucose distributions by CHD status."
+chd |> compare_distributions(glucose, haschd) + labs(x="Blood Glucose (mg/dL)")
+var_ratio(chd, glucose, haschd)
 ```
 
+The visual inspection suggests that the two distributions are similar. That said,
+the variance ratio of `r var_ratio(chd, diaBP, haschd)` is well above the 1.5 
+threshold. Therefore, the Mann-Whitney U test will not be used in the 
+sensitivity analysis.
+
+```{r CHD v glucose}
+sensitivity_table("glucose", "haschd", FALSE)
+```
 
 #### Bivariate Analyses in Summary
 ```{r  bivariate analysis summary chd v continuous covariates}
@@ -459,7 +677,6 @@ bind_rows(
 
 
 ## Categorical/Categorical Bivariate Analysis 
-
 
 ```{r plot categorical v categorical vars}
 #| fig-height: 3.5
@@ -507,8 +724,29 @@ chisq.smk.sex <- chisq.test(x=chd$smoker, y=chd$sex)
 chisq.chd.sex <- chisq.test(x=chd$haschd, y=chd$sex)
 chisq.chd.smk <- chisq.test(x=chd$haschd, y=chd$smoker)
 ```
+
 | Independence Test | $\chi^2_1$ | $p$ value |
 |-------------------|------------|-----------|
 |Biological sex/Smoking| `r chisq.smk.sex$statistic |> round(3)`| `r scales::pvalue(chisq.smk.sex$p.value, accuracy=0.0001)` |
 |Biological sex/CHD| `r chisq.chd.sex$statistic |> round(3)`| `r scales::pvalue(chisq.chd.sex$p.value, accuracy=0.0001)` |
 |Smoking/CHD| `r chisq.chd.smk$statistic |> round(3)`| `r scales::pvalue(chisq.chd.smk$p.value, accuracy=0.0001)` |
+
+
+[^winsor]: Winsorising is a way to modify outliers that keeps them in the 
+dataset but caps their values at specified quantiles. For our purposes, we are
+performing a 90% winsorisation so values have a floor at the 5th and ceiling at
+the 95th percentiles. See 
+[How to Winsorize Data](https://www.statology.org/winsorize/) for more details 
+and a worked example.
+
+[^HEUR]: For more details on this heuristic see 
+[A Rule of Thumb for Unequal Variances](https://library.virginia.edu/data/articles/a-rule-thumb-unequal-variances),
+an excellent article by Clay Ford of the University of Virginia and 
+[One-Way Analysis of Variance for Independent Samples](http://vassarstats.net/textbook/ch14pt1.html) 
+which he cites for the more strenuous 1.5 ratio used here.
+
+[^MannU]: If you would like to know more about the Mann-Whitney U Test and the 
+closely related Wilcoxon Rank Sum Test see these two useful articles: 
+[The Wilcoxon Rank Sum Test](https://library.virginia.edu/data/articles/the-wilcoxon-rank-sum-test) 
+and 
+[Assumptions of the Mann-Whitney U test](https://statistics.laerd.com/statistical-guides/mann-whitney-u-test-assumptions.php).
