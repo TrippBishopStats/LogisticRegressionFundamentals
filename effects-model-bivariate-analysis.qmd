@@ -32,7 +32,8 @@ chd <- chd |>
 Bivariate comparisons should be conducted to assess the correlations between
 continuous variables, group distributions for continuous/categorical pairs of
 variables and the independence of categorical variable pairs. All pairwise
-combinations will be examined.
+combinations will be examined. The goal is to understand the simple
+relationships between the variables and identify potential issues with the data.
 
 ## Continuous Variable Correlation Plots
 First, scatter plots and correlations between variable pairs can be computed
@@ -573,6 +574,17 @@ t.test(age ~ haschd, data=chd)
 ```
 This constitutes a moderate effect size ($d=-0.68, CI_{0.95}[-0.77, -0.58]$).
 
+The mean difference corresponds to a moderate effect size 
+($d=-0.68, CI_{0.95}=[-0.77,-0.59]$) by Cohen's heuristic.
+
+```{r cohens d age v chd}
+cohens_d(chd, age ~ haschd, ci=TRUE, ) |>
+  select(effsize, conf.low, conf.high, magnitude) |> 
+  gt() |> 
+  cols_label(effsize="Effect size", conf.low="Lower CI", 
+             conf.high = "Upper CI",  magnitude="Magnitude")
+```
+
 #### Total Cholesterol v CHD Status
 The boxplots for total cholesterol for those with and without CHD suggest a
 difference between groups. Given the large sample size, we know that a t-test
@@ -617,11 +629,18 @@ The visual inspection suggests that the two distributions are similar. The
 variance ratio of `r var_ratio(chd, diaBP, haschd)` is above the 1.5 threshold. 
 Therefore, the Mann-Whitney U test will not be used in the sensitivity analysis.
 
+The table below indicates that the effect size between the original data and the
+Winsorised data are in good agreement and that the effect size is small by
+Cohen's heuristic.
+
 ```{r CHD v diastolic BP}
 sensitivity_table("diaBP", "haschd", FALSE)
 ```
 
 #### Body Mass Index v CHD Status
+The boxplot of BMI v CHD suggests that there could be a difference in mean
+BMI value between groups with those without CHD having lower BMI than those with
+CHD. The variance of BMI for the two groups are similar.
 
 ```{r distr check BMI v CHD}
 #| fig-align: "center"
@@ -633,50 +652,67 @@ variance ratio of `r var_ratio(chd, BMI, haschd)` is below the 1.5
 threshold. Therefore, the assumption of equal variance is satisfied and so the 
 Mann-Whitney U test will be used in the sensitivity analysis.
 
+All three methods agree on direction, but the non-paramater approach results in
+a negligible effect size when BMI and CHD are considered in isolation. The 
+non-parametric result is chosen due to the large number of outliers in the BMI 
+data (2.32%).
+
 ```{r CHD v BMI}
 sensitivity_table("BMI", "haschd")
 ```
 
-
-
-
 #### Blood Glucose v CHD Status
+The distributions of blood glucose v CHD are heavily skewed with long right 
+tails. From the boxplot it is apparent that there is a large number of outliers
+in each group.
 
 ```{r distr check glucose v CHD}
 #| fig-align: "center"
 #| fig-cap: "Comparison of blood glucose distributions by CHD status."
 chd |> compare_distributions(glucose, haschd) + labs(x="Blood Glucose (mg/dL)")
-var_ratio(chd, glucose, haschd)
 ```
 
 The visual inspection suggests that the two distributions are similar. That said,
-the variance ratio of `r var_ratio(chd, diaBP, haschd)` is well above the 1.5 
+the variance ratio of `r var_ratio(chd, glucose, haschd)` is well above the 1.5 
 threshold. Therefore, the Mann-Whitney U test will not be used in the 
 sensitivity analysis.
+
+Given that nearly 5% of observations are outliers in blood glucose, the 
+Winsorised data seems the more reasonable choice. The estimate $d=-0.192$ is
+considered a negligible effect size. This suggests that blood glucose may not be
+a strong predictor of CHD on its own, but this may change with other predictors
+in the model so it will feature in the full, first order model that will serve
+as a starting point for analysis of the effect size of smoking status on CHD.
+Further, we know that the outliers in the original data are legitimate 
+observations, so the data truncation may be biasing the results of the test and
+the estimated effect size.
 
 ```{r CHD v glucose}
 sensitivity_table("glucose", "haschd", FALSE)
 ```
 
 #### Bivariate Analyses in Summary
-```{r  bivariate analysis summary chd v continuous covariates}
-bind_rows(
-  cohens_d(chd, age ~ haschd, ci=TRUE),
-  cohens_d(chd, totChol ~ haschd, ci=TRUE),
-  cohens_d(chd, diaBP ~ haschd, ci=TRUE),
-  cohens_d(chd, BMI ~ haschd, ci=TRUE),
-  cohens_d(chd, glucose ~ haschd, ci=TRUE)
-) |> 
-  mutate(
-    CI = paste("[", conf.low, ",", conf.high , "]", sep="")
-  ) |> 
-  select("Variable"=.y., "Effect size"=effsize, "95% CI"=CI, "Magenitude"=magnitude) |> 
-  gt() |> 
-  fmt_number(decimals=2)
-```
+The final results of the bivariate analysis of the continuous covariates and
+CHD status are summarised in the table below.
 
+| Variable | Effect Size | Method | Magnitude |
+|----------|-------------|--------|-----------|
+| age | -0.68 [-0.77, -0.59], $p<0.0001$ | Cohen's d | Moderate |
+| totChol | −0.147 [-0.196,-0.096], $p=0.0008$ | Cliff's $\delta$ | Negligible |
+| diaBP | −0.377 [-0.47,-0.283], $p<0.0001$ | Cohen's d | Small |
+| BMI | −0.130 [-0.181,-0.078], $p<0.0001$ | Cliff's $\delta$ | Negligible |
+| glucose | −0.192 [-0.284,-0.1], $p<0.0001$ | Cohen's d | Negligible |
 
 ## Categorical/Categorical Bivariate Analysis 
+The categorical variables for biological sex, smoking status and coronary heart
+disease are compared using simple bar plots. This visual assessment is then
+corroborated with $\chi^2$ tests on independence between the pairs of variables.
+The bar charts show clear differences in smoking status and coronary heart
+disease between males and females. The presence/absence of coronary heart
+disease, on the other hand, does not appear to be associated with smoking
+status. Given what we know from the medical literature, it is reasonable to
+suspect that there is confounding that masks the association in this simple
+comparison.
 
 ```{r plot categorical v categorical vars}
 #| fig-height: 3.5
@@ -719,6 +755,10 @@ p3 <- plot_cat_v_cat(chd, smoker, haschd) + labs(
 p1 + p2 + p3
 ```
 
+The table below shows the results of the 3 pairwise $\chi^2$ tests of 
+independence. These formal tests agree with the visual assessment from the bar
+charts.
+
 ```{r chisq independence tests}
 chisq.smk.sex <- chisq.test(x=chd$smoker, y=chd$sex)
 chisq.chd.sex <- chisq.test(x=chd$haschd, y=chd$sex)
@@ -731,6 +771,15 @@ chisq.chd.smk <- chisq.test(x=chd$haschd, y=chd$smoker)
 |Biological sex/CHD| `r chisq.chd.sex$statistic |> round(3)`| `r scales::pvalue(chisq.chd.sex$p.value, accuracy=0.0001)` |
 |Smoking/CHD| `r chisq.chd.smk$statistic |> round(3)`| `r scales::pvalue(chisq.chd.smk$p.value, accuracy=0.0001)` |
 
+## Conclusion
+We now have a better understanding of the role that individual variables might
+play in the effects models that we create and what the potential for mediation
+and confounding is.
+
+This completes the bivariate analyses. 
+
+Previous: [Univariate Analyses](effects-model-univariate-analysis.html) - 
+Next: [Fitting Effects Models](multiple-logistic-regression.html).
 
 [^winsor]: Winsorising is a way to modify outliers that keeps them in the 
 dataset but caps their values at specified quantiles. For our purposes, we are
