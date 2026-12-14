@@ -193,7 +193,7 @@ summary(lr.mod.age)
 ```
 There is a major change in the estimated parameter coefficient for smoking when
 age is removed from the model. The effect of smoking on the odds of having CHD
-essentially disappears. 
+essentially disappears.
 
 ```{r model sex}
 lr.mod.sex <- glm(
